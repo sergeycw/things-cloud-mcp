@@ -50,6 +50,25 @@ func (st *State) Tag(uuid string) (*things.Tag, error) {
 	return st.syncer.readSyncer().getTag(uuid)
 }
 
+// hiddenParentClause excludes tasks that the Things app hides because their
+// project or heading (or the project of that heading) is in the trash, or,
+// for lists of open tasks, is closed. The task row itself stays status=0 and
+// in_trash=0 in that case: trashing or completing a project does not rewrite
+// its children. Seen on a real account: an open repeat instance from 2021 in
+// a trashed project came back from things_list_today, and the app did not
+// show it. Callers apply it only when trashed items are excluded.
+func hiddenParentClause(opts QueryOpts) string {
+	closed := ""
+	if !opts.IncludeCompleted {
+		closed = " OR p.status != 0"
+	}
+	return ` AND NOT EXISTS (SELECT 1 FROM tasks p WHERE p.uuid IN (
+		tasks.project_uuid,
+		tasks.heading_uuid,
+		(SELECT h.project_uuid FROM tasks h WHERE h.uuid = tasks.heading_uuid)
+	) AND (p.in_trash = 1 OR p.deleted = 1` + closed + `))`
+}
+
 // AllTasks returns all tasks matching the query options
 func (st *State) AllTasks(opts QueryOpts) ([]*things.Task, error) {
 	query := `SELECT uuid FROM tasks WHERE type = 0 AND deleted = 0`
@@ -58,7 +77,7 @@ func (st *State) AllTasks(opts QueryOpts) ([]*things.Task, error) {
 		query += " AND status = 0"
 	}
 	if !opts.IncludeTrashed {
-		query += " AND in_trash = 0"
+		query += " AND in_trash = 0" + hiddenParentClause(opts)
 	}
 	query += ` ORDER BY "index"`
 	query, args = paginateQuery(query, args, opts)
@@ -150,7 +169,7 @@ func (st *State) TasksInInbox(opts QueryOpts) ([]*things.Task, error) {
 		query += " AND status = 0"
 	}
 	if !opts.IncludeTrashed {
-		query += " AND in_trash = 0"
+		query += " AND in_trash = 0" + hiddenParentClause(opts)
 	}
 	query += ` ORDER BY "index"`
 	query, args = paginateQuery(query, args, opts)
@@ -175,7 +194,7 @@ func (st *State) TasksInToday(opts QueryOpts) ([]*things.Task, error) {
 		query += " AND status = 0"
 	}
 	if !opts.IncludeTrashed {
-		query += " AND in_trash = 0"
+		query += " AND in_trash = 0" + hiddenParentClause(opts)
 	}
 	query += ` ORDER BY today_index, "index"`
 	query, args = paginateQuery(query, args, opts)
@@ -206,7 +225,7 @@ func (st *State) TasksInAnytime(opts QueryOpts) ([]*things.Task, error) {
 		query += " AND status = 0"
 	}
 	if !opts.IncludeTrashed {
-		query += " AND in_trash = 0"
+		query += " AND in_trash = 0" + hiddenParentClause(opts)
 	}
 	query += ` ORDER BY "index"`
 	query, args = paginateQuery(query, args, opts)
@@ -228,7 +247,7 @@ func (st *State) TasksInSomeday(opts QueryOpts) ([]*things.Task, error) {
 		query += " AND status = 0"
 	}
 	if !opts.IncludeTrashed {
-		query += " AND in_trash = 0"
+		query += " AND in_trash = 0" + hiddenParentClause(opts)
 	}
 	query += ` ORDER BY "index"`
 	query, args = paginateQuery(query, args, opts)
@@ -251,7 +270,7 @@ func (st *State) TasksInUpcoming(opts QueryOpts) ([]*things.Task, error) {
 		query += " AND status = 0"
 	}
 	if !opts.IncludeTrashed {
-		query += " AND in_trash = 0"
+		query += " AND in_trash = 0" + hiddenParentClause(opts)
 	}
 	query += ` ORDER BY COALESCE(scheduled_date, today_index_ref), "index"`
 	query, args = paginateQuery(query, args, opts)
@@ -290,7 +309,7 @@ func (st *State) TasksInArea(areaUUID string, opts QueryOpts) ([]*things.Task, e
 		query += " AND status = 0"
 	}
 	if !opts.IncludeTrashed {
-		query += " AND in_trash = 0"
+		query += " AND in_trash = 0" + hiddenParentClause(opts)
 	}
 	query += ` ORDER BY "index"`
 	query, args = paginateQuery(query, args, opts)
