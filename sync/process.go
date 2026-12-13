@@ -118,6 +118,14 @@ func (s *Syncer) processTaskItem(item things.Item, serverIndex int, ts time.Time
 
 	// Apply payload to build new state
 	newTask := applyTaskPayload(old, item.UUID, payload)
+	// "rr" present: a rule makes a repeat template, an explicit null clears it.
+	// The typed payload cannot tell null from absent, so read the raw key.
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(item.P, &raw) == nil {
+		if rr, ok := raw["rr"]; ok {
+			newTask.RepeatTemplate = string(rr) != "null"
+		}
+	}
 
 	// Save the new state
 	if err := s.saveTask(newTask); err != nil {
@@ -399,6 +407,7 @@ func applyTaskPayload(old *things.Task, uuid string, p things.TaskActionItemPayl
 		t.AlarmTimeOffset = old.AlarmTimeOffset
 		t.TagIDs = old.TagIDs
 		t.RecurrenceIDs = old.RecurrenceIDs
+		t.RepeatTemplate = old.RepeatTemplate
 		t.DelegateIDs = old.DelegateIDs
 	}
 

@@ -82,3 +82,39 @@ func TestOrphanAndLegacyItemsSkipped(t *testing.T) {
 		t.Errorf("normal task: %+v %v", normal, err)
 	}
 }
+
+// A repeat rule ("rr") marks a template; an explicit null clears it.
+func TestRepeatTemplateFlag(t *testing.T) {
+	t.Parallel()
+	syncer, err := Open(filepath.Join(t.TempDir(), "test.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syncer.Close()
+
+	mk := func(action things.ItemAction, p string) things.Item {
+		return things.Item{UUID: "tmplShortId1234567890", Kind: things.ItemKindTask7, Action: action, P: json.RawMessage(p)}
+	}
+	check := func(want bool) {
+		t.Helper()
+		task, err := syncer.State().Task("tmplShortId1234567890")
+		if err != nil || task == nil {
+			t.Fatalf("task: %v %v", task, err)
+		}
+		if task.RepeatTemplate != want {
+			t.Errorf("RepeatTemplate = %v, want %v", task.RepeatTemplate, want)
+		}
+	}
+	if _, err := syncer.processItems([]things.Item{mk(things.ItemActionCreated, `{"tt":"Pay taxes","tp":0,"st":2,"rr":{"tp":0,"fu":256,"fa":1,"of":[{"dy":18}]}}`)}, 0); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	if _, err := syncer.processItems([]things.Item{mk(things.ItemActionModified, `{"tt":"Pay taxes!"}`)}, 1); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	if _, err := syncer.processItems([]things.Item{mk(things.ItemActionModified, `{"rr":null}`)}, 2); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}

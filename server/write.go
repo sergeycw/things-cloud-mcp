@@ -713,7 +713,19 @@ func editTask(req EditTaskRequest) error {
 		if !ok {
 			return invalidInputf("invalid when value: %s (use today, anytime, someday, inbox, none, or YYYY-MM-DD)", req.When)
 		}
-		u.schedule(st, sr, tir)
+		if task, tErr := syncer.State().Task(req.UUID); tErr == nil && task != nil && task.RepeatTemplate {
+			// A repeat template keeps st=2 and no start date; the next date
+			// goes to tir. A plain schedule write gave the template a start
+			// date, and the app could show it as a separate to-do.
+			d, err := time.Parse("2006-01-02", req.When)
+			if err != nil {
+				return invalidInputf("task %s repeats: set the next date as YYYY-MM-DD, or change the repeat in the Things app", req.UUID)
+			}
+			next := d.UTC().Unix()
+			u.schedule(2, nil, &next)
+		} else {
+			u.schedule(st, sr, tir)
+		}
 	}
 	if req.Deadline == "none" {
 		u.clearDeadline()

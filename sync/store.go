@@ -52,6 +52,7 @@ func (s *Syncer) getTask(uuid string) (*things.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	t.RepeatTemplate = recurrenceRule.Valid
 
 	// Convert types
 	t.Type = things.TaskType(taskType)
@@ -186,7 +187,8 @@ func (s *Syncer) saveTask(t *things.Task) error {
 		t.UUID, int(t.Type), t.Title, t.Note, int(t.Status), int(t.Schedule),
 		scheduledDate, deadlineDate, completionDate, creationDate, modificationDate,
 		t.Index, t.TodayIndex, inTrash, areaUUID, projectUUID, headingUUID,
-		alarmTimeOffset, sql.NullString{}, todayIndexRef, // recurrence_rule not directly on Task struct
+		// recurrence_rule holds only a marker: "1" for a repeat template.
+		alarmTimeOffset, sql.NullString{String: "1", Valid: t.RepeatTemplate}, todayIndexRef,
 	)
 	if err != nil {
 		return err
