@@ -207,6 +207,10 @@ type Task struct {
 	TagIDs              []string
 	RecurrenceIDs       []string
 	DelegateIDs         []string
+	// RepeatTemplate is true when the item has a repeat rule ("rr"): it is the
+	// template the app makes instances from, not a to-do. The app keeps a
+	// template at st=2 with no start date (sr) and the next date in tir.
+	RepeatTemplate bool
 }
 
 // TaskActionItemPayload describes the payload for modifying Tasks, and also Projects,
