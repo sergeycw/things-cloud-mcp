@@ -18,7 +18,10 @@ import (
 // Added after the first remote deploy: the mirror held ~235 tasks (103 with
 // an empty title) while the Mac app held ~5800, and nothing in the logs said
 // which history items the sync engine skipped.
-func mcpSyncDiagnostics(_ context.Context, _ mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func mcpSyncDiagnostics(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	if uuid := req.GetString("uuid", ""); uuid != "" {
+		return itemTrail(uuid)
+	}
 	out := map[string]any{}
 
 	if history != nil {
@@ -148,4 +151,56 @@ func sortedCounts(m map[string]int) []map[string]any {
 		res = append(res, map[string]any{"key": k, "count": m[k]})
 	}
 	return res
+}
+
+// itemTrail lists every history item of one entity: index, kind, action,
+// payload field names, and the values of the state fields only (status,
+// stop date, trash, schedule). Titles and notes stay out.
+func itemTrail(uuid string) (*mcp.CallToolResult, error) {
+	if history == nil {
+		return mcp.NewToolResultError("history not ready"), nil
+	}
+	stateFields := []string{"ss", "sp", "tr", "st", "sr", "tir", "tp"}
+	scan := client.HistoryWithID(history.ID)
+	var trail []map[string]any
+	start := 0
+	for {
+		page, more, err := scan.Items(thingscloud.ItemsOptions{StartIndex: start})
+		if err != nil {
+			return mcp.NewToolResultError(err.Error()), nil
+		}
+		for _, it := range page {
+			if it.UUID != uuid {
+				continue
+			}
+			entry := map[string]any{"kind": it.Kind, "action": it.Action.String()}
+			if it.ServerIndex != nil {
+				entry["index"] = *it.ServerIndex
+			}
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(it.P, &fields) == nil {
+				names := make([]string, 0, len(fields))
+				for f := range fields {
+					names = append(names, f)
+				}
+				sort.Strings(names)
+				entry["fields"] = names
+				for _, f := range stateFields {
+					if v, ok := fields[f]; ok {
+						entry[f] = v
+					}
+				}
+			}
+			trail = append(trail, entry)
+		}
+		if !more || len(page) == 0 || scan.LoadedServerIndex <= start {
+			break
+		}
+		start = scan.LoadedServerIndex
+	}
+	bs, err := json.MarshalIndent(map[string]any{"uuid": uuid, "items": trail}, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return mcp.NewToolResultText(string(bs)), nil
 }

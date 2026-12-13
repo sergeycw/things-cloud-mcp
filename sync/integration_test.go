@@ -274,6 +274,14 @@ func TestTasksInTodayWithTIR(t *testing.T) {
 		ScheduledDate:       &yesterday,
 		TodayIndexReference: &yesterday,
 	})
+	// Canceled is closed in Things (Logbook): it is not in Today.
+	syncer.saveTask(&things.Task{
+		UUID:          "canceled-today",
+		Title:         "Canceled Today",
+		Status:        things.TaskStatusCanceled,
+		Schedule:      things.TaskScheduleAnytime,
+		ScheduledDate: &today,
+	})
 	syncer.saveTask(&things.Task{
 		UUID:     "no-dates",
 		Title:    "No Dates",
@@ -298,14 +306,16 @@ func TestTasksInTodayWithTIR(t *testing.T) {
 		got[task.UUID] = true
 	}
 
-	expected := []string{"sr-only", "tir-only", "both-today", "sr-old-tir-today", "sr-today-tir-old"}
+	// "both-old" is overdue: the Things app keeps it in Today (start=1 with a
+	// past start date in the app database), so the server must too.
+	expected := []string{"sr-only", "tir-only", "both-today", "sr-old-tir-today", "sr-today-tir-old", "both-old"}
 	for _, uuid := range expected {
 		if !got[uuid] {
 			t.Errorf("expected task %q in Today, but not found", uuid)
 		}
 	}
 
-	notExpected := []string{"both-old", "no-dates", "inbox-with-tir"}
+	notExpected := []string{"canceled-today", "no-dates", "inbox-with-tir"}
 	for _, uuid := range notExpected {
 		if got[uuid] {
 			t.Errorf("task %q should NOT be in Today", uuid)
