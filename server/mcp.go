@@ -1337,6 +1337,11 @@ func newMCPHandler(disabled string) (http.Handler, error) {
 		mcp.WithDescription("Run a smoke test that creates a task, verifies read/edit/complete, then cleans up. Returns pass/fail results for each check."),
 	), mcpSmokeTest)
 
+	s.AddTool(mcp.NewTool("things_sync_diagnostics",
+		mcp.WithDescription("Diagnose the sync with Things Cloud: history keys and indexes, a count of raw history items by kind and action, and counts in the local mirror. Returns no task content."),
+		mcp.WithReadOnlyHintAnnotation(true),
+	), mcpSyncDiagnostics)
+
 	for _, name := range strings.Split(disabled, ",") {
 		name = strings.TrimSpace(name)
 		if name == "" {
