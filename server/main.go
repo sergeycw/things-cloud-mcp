@@ -362,10 +362,16 @@ func main() {
 		port = "8080"
 	}
 
+	// Build the MCP server before any network call: a bad
+	// THINGS_DISABLED_TOOLS must fail fast, not after a full sync.
+	mcpHandler, err := newMCPHandler(os.Getenv("THINGS_DISABLED_TOOLS"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	client = things.New(things.APIEndpoint, username, password)
 	client.Debug = os.Getenv("DEBUG") == "true"
 
-	var err error
 	syncer, err = sync.Open("/data/things.db", client)
 	if err != nil {
 		log.Fatalf("failed to open sync database: %v", err)
@@ -414,10 +420,6 @@ func main() {
 	// Upstream left /mcp open and had debug endpoints that could delete the
 	// Things account (nuke-account, delete-history). Both are gone: OAuth for
 	// claude.ai lives in a Worker in front, which forwards with API_KEY.
-	mcpHandler, err := newMCPHandler(os.Getenv("THINGS_DISABLED_TOOLS"))
-	if err != nil {
-		log.Fatal(err)
-	}
 	http.Handle("/mcp", authHandlerMiddleware(mcpHandler))
 
 	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
