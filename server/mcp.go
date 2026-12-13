@@ -1338,8 +1338,11 @@ func newMCPHandler(disabled string) (http.Handler, error) {
 	), mcpSmokeTest)
 
 	s.AddTool(mcp.NewTool("things_sync_diagnostics",
-		mcp.WithDescription("Diagnose the sync with Things Cloud: history keys and indexes, a count of raw history items by kind and action, and counts in the local mirror. Returns no task content."),
+		mcp.WithDescription("Diagnose the sync with Things Cloud: history keys and indexes, a count of raw history items by kind and action, and counts in the local mirror. With uuid: every history item of that entity, with its state fields only. Returns no titles or notes."),
 		mcp.WithReadOnlyHintAnnotation(true),
+		mcp.WithString("uuid",
+			mcp.Description("Optional: UUID of one task, project or area to trace through the history"),
+		),
 	), mcpSyncDiagnostics)
 
 	for _, name := range strings.Split(disabled, ",") {
