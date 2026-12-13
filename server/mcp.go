@@ -884,7 +884,10 @@ func countStatus(checks []smokeCheck, status string) int {
 // MCP server setup
 // ---------------------------------------------------------------------------
 
-func newMCPHandler() http.Handler {
+// newMCPHandler builds the MCP server. disabled is a comma-separated list of
+// tool names to remove (THINGS_DISABLED_TOOLS). An unknown name is an error, so
+// a renamed tool upstream cannot silently come back enabled.
+func newMCPHandler(disabled string) (http.Handler, error) {
 	s := server.NewMCPServer("Things Cloud", "1.1.0")
 
 	// --- Read tools ---
@@ -1334,8 +1337,19 @@ func newMCPHandler() http.Handler {
 		mcp.WithDescription("Run a smoke test that creates a task, verifies read/edit/complete, then cleans up. Returns pass/fail results for each check."),
 	), mcpSmokeTest)
 
+	for _, name := range strings.Split(disabled, ",") {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if s.GetTool(name) == nil {
+			return nil, fmt.Errorf("THINGS_DISABLED_TOOLS: unknown tool %q", name)
+		}
+		s.DeleteTools(name)
+	}
+
 	return server.NewStreamableHTTPServer(s,
 		server.WithEndpointPath("/mcp"),
 		server.WithStateLess(true),
-	)
+	), nil
 }
