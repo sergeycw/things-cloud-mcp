@@ -46,3 +46,38 @@ func TestTask7ItemsApply(t *testing.T) {
 		t.Errorf("Task7 create: title=%q type=%v", created.Title, created.Type)
 	}
 }
+
+// Orphan changes and legacy UUIDs do not make entities: the Things app has
+// neither (see isLegacyUUID).
+func TestOrphanAndLegacyItemsSkipped(t *testing.T) {
+	t.Parallel()
+	syncer, err := Open(filepath.Join(t.TempDir(), "test.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syncer.Close()
+
+	mk := func(uuid string, action things.ItemAction, p map[string]any) things.Item {
+		bs, _ := json.Marshal(p)
+		return things.Item{UUID: uuid, Kind: things.ItemKindTask, Action: action, P: bs}
+	}
+	items := []things.Item{
+		mk("orphanShortId12345678", things.ItemActionModified, map[string]any{"rt": []string{}}),
+		mk("116CAFF3-77AE-452E-AA26-FB2F093EA44C", things.ItemActionCreated, map[string]any{"tt": "Legacy", "tp": 0}),
+		mk("2621D151-45E1-4BFC-9055-4961D49BA2C3-20181107", things.ItemActionCreated, map[string]any{"tt": "Legacy repeat", "tp": 0}),
+		mk("normalShortId123456789", things.ItemActionCreated, map[string]any{"tt": "Normal", "tp": 0}),
+		mk("normalShortId123456789", things.ItemActionModified, map[string]any{"ss": 3}),
+	}
+	if _, err := syncer.processItems(items, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, uuid := range []string{"orphanShortId12345678", "116CAFF3-77AE-452E-AA26-FB2F093EA44C", "2621D151-45E1-4BFC-9055-4961D49BA2C3-20181107"} {
+		if task, _ := syncer.State().Task(uuid); task != nil {
+			t.Errorf("%s: expected no task, got %+v", uuid, task)
+		}
+	}
+	normal, err := syncer.State().Task("normalShortId123456789")
+	if err != nil || normal == nil || normal.Status != things.TaskStatusCompleted {
+		t.Errorf("normal task: %+v %v", normal, err)
+	}
+}

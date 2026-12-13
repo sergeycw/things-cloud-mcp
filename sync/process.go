@@ -3,6 +3,7 @@ package sync
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"time"
 
 	things "github.com/arthursoares/things-cloud-sdk"
@@ -60,6 +61,9 @@ func (s *Syncer) processItems(items []things.Item, baseIndex int) ([]Change, err
 
 // processItem routes an item to the correct handler based on its Kind.
 func (s *Syncer) processItem(item things.Item, serverIndex int, ts time.Time) ([]Change, error) {
+	if isLegacyUUID(item.UUID) {
+		return nil, nil
+	}
 	switch item.Kind {
 	case things.ItemKindTask7, things.ItemKindTask, things.ItemKindTask4, things.ItemKindTask3, things.ItemKindTaskPlain:
 		return s.processTaskItem(item, serverIndex, ts)
@@ -91,6 +95,9 @@ func (s *Syncer) processTaskItem(item things.Item, serverIndex int, ts time.Time
 	old, err := s.getTask(item.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("getting task %s: %w", item.UUID, err)
+	}
+	if old == nil && item.Action == things.ItemActionModified {
+		return nil, nil // orphan change: see isLegacyUUID
 	}
 
 	// Handle deletion
@@ -132,6 +139,9 @@ func (s *Syncer) processAreaItem(item things.Item, serverIndex int, ts time.Time
 	old, err := s.getArea(item.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("getting area %s: %w", item.UUID, err)
+	}
+	if old == nil && item.Action == things.ItemActionModified {
+		return nil, nil // orphan change: see isLegacyUUID
 	}
 
 	// Handle deletion
@@ -177,6 +187,9 @@ func (s *Syncer) processTagItem(item things.Item, serverIndex int, ts time.Time)
 	old, err := s.getTag(item.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("getting tag %s: %w", item.UUID, err)
+	}
+	if old == nil && item.Action == things.ItemActionModified {
+		return nil, nil // orphan change: see isLegacyUUID
 	}
 
 	// Handle deletion
@@ -230,6 +243,9 @@ func (s *Syncer) processChecklistItem(item things.Item, serverIndex int, ts time
 	old, err := s.getChecklistItem(item.UUID)
 	if err != nil {
 		return nil, fmt.Errorf("getting checklist item %s: %w", item.UUID, err)
+	}
+	if old == nil && item.Action == things.ItemActionModified {
+		return nil, nil // orphan change: see isLegacyUUID
 	}
 
 	// Handle deletion
@@ -593,4 +609,25 @@ func parseNotePayload(currentNote string, raw json.RawMessage) string {
 		}
 		return currentNote
 	}
+}
+
+// The Things history of an old account does not rebuild the state the app
+// shows. Checked on one account (Dec 2026) against the Mac app database:
+//
+//   - Legacy entities: items from 2018-2020 use dashed upper-case UUIDs
+//     (8-4-4-4-12, sometimes with a -YYYYMMDD suffix for repeat instances).
+//     The app has no entity with such a UUID; it moved them to short IDs, and
+//     the history does not record that move. Applying them gives open
+//     duplicates of tasks the app shows under the new ID.
+//   - Orphan changes: a "modified" item for an entity with no earlier
+//     "created" item (e.g. a bulk change of only "rt" on ~100 tasks). Applying
+//     it makes a task with an empty title and status open, while the app has
+//     the full task, often completed.
+//
+// isLegacyUUID matches the first case; the handlers skip the second case
+// (old == nil on ItemActionModified).
+var legacyUUID = regexp.MustCompile(`^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}`)
+
+func isLegacyUUID(uuid string) bool {
+	return legacyUUID.MatchString(uuid)
 }
