@@ -626,7 +626,9 @@ func parseNotePayload(currentNote string, raw json.RawMessage) string {
 //
 // isLegacyUUID matches the first case; the handlers skip the second case
 // (old == nil on ItemActionModified).
-var legacyUUID = regexp.MustCompile(`^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}`)
+//   - Onboarding entities: IDs with the "CC-Things-" prefix (default tags such
+//     as CC-Things-Tag-Home). The app has none, and the history has no delete.
+var legacyUUID = regexp.MustCompile(`^([0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}|CC-Things-)`)
 
 func isLegacyUUID(uuid string) bool {
 	return legacyUUID.MatchString(uuid)

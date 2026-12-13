@@ -65,13 +65,14 @@ func TestOrphanAndLegacyItemsSkipped(t *testing.T) {
 		mk("orphanShortId12345678", things.ItemActionModified, map[string]any{"rt": []string{}}),
 		mk("116CAFF3-77AE-452E-AA26-FB2F093EA44C", things.ItemActionCreated, map[string]any{"tt": "Legacy", "tp": 0}),
 		mk("2621D151-45E1-4BFC-9055-4961D49BA2C3-20181107", things.ItemActionCreated, map[string]any{"tt": "Legacy repeat", "tp": 0}),
+		mk("CC-Things-Todo-Welcome", things.ItemActionCreated, map[string]any{"tt": "Onboarding", "tp": 0}),
 		mk("normalShortId123456789", things.ItemActionCreated, map[string]any{"tt": "Normal", "tp": 0}),
 		mk("normalShortId123456789", things.ItemActionModified, map[string]any{"ss": 3}),
 	}
 	if _, err := syncer.processItems(items, 0); err != nil {
 		t.Fatal(err)
 	}
-	for _, uuid := range []string{"orphanShortId12345678", "116CAFF3-77AE-452E-AA26-FB2F093EA44C", "2621D151-45E1-4BFC-9055-4961D49BA2C3-20181107"} {
+	for _, uuid := range []string{"CC-Things-Todo-Welcome", "orphanShortId12345678", "116CAFF3-77AE-452E-AA26-FB2F093EA44C", "2621D151-45E1-4BFC-9055-4961D49BA2C3-20181107"} {
 		if task, _ := syncer.State().Task(uuid); task != nil {
 			t.Errorf("%s: expected no task, got %+v", uuid, task)
 		}
