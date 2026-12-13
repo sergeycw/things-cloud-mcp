@@ -49,6 +49,7 @@ func mcpSyncDiagnostics(_ context.Context, _ mcp.CallToolRequest) (*mcp.CallTool
 	if history != nil {
 		scan := client.HistoryWithID(history.ID)
 		kinds := map[string]int{}
+		taskFields := map[string]int{}
 		uuids := map[string]map[string]bool{}
 		pages, items, start := 0, 0, 0
 		var scanErr error
@@ -67,6 +68,16 @@ func mcpSyncDiagnostics(_ context.Context, _ mcp.CallToolRequest) (*mcp.CallTool
 					uuids[string(it.Kind)] = map[string]bool{}
 				}
 				uuids[string(it.Kind)][it.UUID] = true
+				// Payload field names (no values) per task kind, to compare
+				// the Task6 and Task7 wire formats.
+				if it.Kind == thingscloud.ItemKindTask || it.Kind == thingscloud.ItemKindTask7 {
+					var fields map[string]json.RawMessage
+					if json.Unmarshal(it.P, &fields) == nil {
+						for f := range fields {
+							taskFields[string(it.Kind)+"."+f]++
+						}
+					}
+				}
 			}
 			if !more || len(page) == 0 || scan.LoadedServerIndex <= start {
 				break
@@ -84,6 +95,7 @@ func mcpSyncDiagnostics(_ context.Context, _ mcp.CallToolRequest) (*mcp.CallTool
 			"latest_server_index":    scan.LatestServerIndex,
 			"by_kind_action":         sortedCounts(kinds),
 			"distinct_uuids_by_kind": distinct,
+			"task_payload_fields":    sortedCounts(taskFields),
 		}
 		if scanErr != nil {
 			raw["error"] = scanErr.Error()
