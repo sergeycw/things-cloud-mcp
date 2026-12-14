@@ -30,7 +30,12 @@ type Syncer struct {
 	db      dbExecutor // current executor (db or tx)
 	client  *things.Client
 	history *things.History
-	mu      gosync.RWMutex
+	// mu guards the local database: readers take RLock, Sync takes Lock
+	// only while it applies a fetched page. syncMu serializes Sync runs and
+	// guards history. Network calls hold syncMu only, so a slow or stuck
+	// Things Cloud does not block reads of the local mirror.
+	mu     gosync.RWMutex
+	syncMu gosync.Mutex
 }
 
 func (s *Syncer) withDB(db dbExecutor) *Syncer {
@@ -93,11 +98,17 @@ func isRetryableError(err error) bool {
 // Sync fetches new items from Things Cloud, updates local state,
 // and returns the list of changes in order
 func (s *Syncer) Sync() ([]Change, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
 
 	// Get current sync state first
-	storedHistoryID, startIndex, err := s.getSyncState()
+	var storedHistoryID string
+	var startIndex int
+	err := s.locked(func() error {
+		var err error
+		storedHistoryID, startIndex, err = s.getSyncState()
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +154,7 @@ func (s *Syncer) Sync() ([]Change, error) {
 
 	// If our cursor is already at or beyond the server's index, nothing to fetch
 	if startIndex >= serverIndex {
-		if err := s.purgeDeleted(); err != nil {
+		if err := s.locked(s.purgeDeleted); err != nil {
 			return nil, err
 		}
 		return nil, nil
@@ -178,7 +189,12 @@ func (s *Syncer) Sync() ([]Change, error) {
 		}
 
 		// Process each item
-		changes, err := s.processItems(items, startIndex)
+		var changes []Change
+		err := s.locked(func() error {
+			var err error
+			changes, err = s.processItems(items, startIndex)
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -190,14 +206,24 @@ func (s *Syncer) Sync() ([]Change, error) {
 	}
 
 	// Save sync state
-	if err := s.saveSyncState(s.history.ID, s.history.LatestServerIndex); err != nil {
-		return nil, err
-	}
-	if err := s.purgeDeleted(); err != nil {
+	err = s.locked(func() error {
+		if err := s.saveSyncState(s.history.ID, s.history.LatestServerIndex); err != nil {
+			return err
+		}
+		return s.purgeDeleted()
+	})
+	if err != nil {
 		return nil, err
 	}
 
 	return allChanges, nil
+}
+
+// locked runs fn while it holds the write lock on the local database.
+func (s *Syncer) locked(fn func() error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return fn()
 }
 
 // LastSyncedIndex returns the server index we've synced up to
