@@ -201,14 +201,60 @@ func generateUUID() string {
 	return string(encoded)
 }
 
-// syncForRead syncs before a read operation, logging any errors.
-// Returns the error so callers can optionally surface it.
+// readSyncWait bounds how long a read waits for Things Cloud. A sync runs
+// up to 30 s per HTTP call (client timeout) with retries, and Claude clients
+// time out a tool call long before that. On 14.12.2026 every call from the
+// cloud timed out for about three hours while the container stayed up. After
+// the wait the read serves the local mirror; the sync goes on in the
+// background and the next read sees its result.
+var readSyncWait = 10 * time.Second
+
+// readSyncFn is the pre-read sync. Tests replace it.
+var readSyncFn = func() error {
+	_, err := syncer.Sync()
+	return err
+}
+
+type readSyncRun struct {
+	done chan struct{}
+	err  error
+}
+
+var (
+	readSyncMu      gosync.Mutex
+	readSyncCurrent *readSyncRun
+)
+
+// syncForRead syncs before a read operation. Reads that arrive while a sync
+// runs join it instead of starting another one. It returns an error only
+// when the sync finished within readSyncWait and failed; a slow sync is
+// logged and the caller reads the local mirror.
 func syncForRead() error {
-	if _, err := syncer.Sync(); err != nil {
-		log.Printf("[SYNC] pre-read sync failed: %v", err)
-		return err
+	readSyncMu.Lock()
+	run := readSyncCurrent
+	if run == nil {
+		run = &readSyncRun{done: make(chan struct{})}
+		readSyncCurrent = run
+		go func() {
+			run.err = readSyncFn()
+			readSyncMu.Lock()
+			readSyncCurrent = nil
+			readSyncMu.Unlock()
+			close(run.done)
+		}()
 	}
-	return nil
+	readSyncMu.Unlock()
+
+	select {
+	case <-run.done:
+		if run.err != nil {
+			log.Printf("[SYNC] pre-read sync failed: %v", run.err)
+		}
+		return run.err
+	case <-time.After(readSyncWait):
+		log.Printf("[SYNC] pre-read sync still running after %s; serving the local mirror", readSyncWait)
+		return nil
+	}
 }
 
 // syncAfterWrite syncs after a write to refresh local state.
