@@ -371,6 +371,7 @@ type CreateTaskRequest struct {
 	Deadline   string `json:"deadline,omitempty"`    // YYYY-MM-DD
 	Project    string `json:"project,omitempty"`     // project UUID
 	ParentTask string `json:"parent_task,omitempty"` // parent task UUID (for subtasks)
+	Heading    string `json:"heading,omitempty"`     // heading UUID, or heading title in Project
 	Tags       string `json:"tags,omitempty"`        // comma-separated tag UUIDs
 	Repeat     string `json:"repeat,omitempty"`      // daily, weekly, monthly, yearly, every N days/weeks/months/years, optional "until YYYY-MM-DD"
 }
@@ -596,6 +597,43 @@ func parseWhen(when string) (st int, sr, tir *int64, handled bool) {
 	}
 }
 
+// headingInProject finds an open heading by title in a project. It is a
+// variable so that tests can replace the synced state.
+var headingInProject = func(projectUUID, title string) (string, error) {
+	if err := syncForRead(); err != nil {
+		return "", err
+	}
+	return syncer.State().HeadingInProject(projectUUID, title)
+}
+
+// resolveHeading returns the heading UUID for a new task. The heading is a
+// UUID, or a title that must exist in req.Project: callers see headings by
+// title in the app, and a title that is not found is an error, not a silent
+// move of the task out of its section.
+func resolveHeading(req CreateTaskRequest) (string, error) {
+	h := strings.TrimSpace(req.Heading)
+	if h == "" {
+		return "", nil
+	}
+	if req.ParentTask != "" {
+		return "", invalidInputf("heading and parent_task cannot be used together")
+	}
+	if isBase58UUID(h) {
+		return h, nil
+	}
+	if req.Project == "" {
+		return "", invalidInputf("heading by title needs project")
+	}
+	uuid, err := headingInProject(req.Project, h)
+	if err != nil {
+		return "", err
+	}
+	if uuid == "" {
+		return "", invalidInputf("heading %q not found in project %s", h, req.Project)
+	}
+	return uuid, nil
+}
+
 func createTask(req CreateTaskRequest) (string, error) {
 	if err := validateOptionalUUID("project", req.Project); err != nil {
 		return "", err
@@ -604,6 +642,10 @@ func createTask(req CreateTaskRequest) (string, error) {
 		return "", err
 	}
 	tg, err := parseUUIDList("tags", req.Tags)
+	if err != nil {
+		return "", err
+	}
+	heading, err := resolveHeading(req)
 	if err != nil {
 		return "", err
 	}
@@ -647,9 +689,17 @@ func createTask(req CreateTaskRequest) (string, error) {
 		dd = &ts
 	}
 
+	// A task under a heading has the heading in "agr" and an empty "pr": this is
+	// how the Things app writes it. The heading links the task to its project.
 	pr := []string{}
+	agr := []string{}
 	if req.ParentTask != "" {
 		pr = []string{req.ParentTask}
+	} else if heading != "" {
+		agr = []string{heading}
+		if req.When == "" {
+			st = 1
+		}
 	} else if req.Project != "" {
 		pr = []string{req.Project}
 		if req.When == "" {
@@ -679,7 +729,7 @@ func createTask(req CreateTaskRequest) (string, error) {
 		Tp: 0, Sr: sr, Dds: nil, Rt: []string{}, Rmd: nil,
 		Ss: 0, Tr: false, Dl: []string{}, Icp: false, St: st,
 		Ar: []string{}, Tt: req.Title, Do: 0, Lai: nil, Tir: tir,
-		Tg: tg, Agr: []string{}, Ix: 0, Cd: now, Lt: false,
+		Tg: tg, Agr: agr, Ix: 0, Cd: now, Lt: false,
 		Icc: 0, Md: nil, Ti: 0, Dd: dd, Ato: nil, Nt: nt,
 		Icsd: nil, Pr: pr, Rp: nil, Acrd: nil, Sp: nil,
 		Sb: 0, Rr: rr, Xx: defaultExtension(),

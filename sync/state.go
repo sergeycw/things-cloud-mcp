@@ -2,6 +2,7 @@ package sync
 
 import (
 	"database/sql"
+	"errors"
 	"time"
 
 	things "github.com/arthursoares/things-cloud-sdk"
@@ -277,17 +278,27 @@ func (st *State) TasksInUpcoming(opts QueryOpts) ([]*things.Task, error) {
 	return st.queryTasks(query, args...)
 }
 
-// TasksInProject returns tasks belonging to a project
+// TasksInProject returns tasks belonging to a project: tasks directly in it and
+// tasks under its headings. Things Cloud stores a task under a heading with an
+// empty project ("pr") and the heading in "agr", so project_uuid alone misses
+// every task under a heading. Order follows the app: tasks without a heading
+// first, then each heading in its own order.
 func (st *State) TasksInProject(projectUUID string, opts QueryOpts) ([]*things.Task, error) {
-	query := `SELECT uuid FROM tasks WHERE type = 0 AND project_uuid = ? AND deleted = 0`
-	args := []any{projectUUID}
+	query := `SELECT uuid FROM tasks WHERE type = 0 AND deleted = 0 AND (
+		project_uuid = ?
+		OR heading_uuid IN (SELECT h.uuid FROM tasks h WHERE h.type = 2 AND h.project_uuid = ?)
+	)`
+	args := []any{projectUUID, projectUUID}
 	if !opts.IncludeCompleted {
 		query += " AND status = 0"
 	}
 	if !opts.IncludeTrashed {
-		query += " AND in_trash = 0"
+		query += ` AND in_trash = 0 AND NOT EXISTS (
+			SELECT 1 FROM tasks h WHERE h.uuid = tasks.heading_uuid AND (h.in_trash = 1 OR h.deleted = 1)
+		)`
 	}
-	query += ` ORDER BY "index"`
+	query += ` ORDER BY heading_uuid IS NOT NULL AND heading_uuid != '',
+		(SELECT h."index" FROM tasks h WHERE h.uuid = tasks.heading_uuid), heading_uuid, "index"`
 	query, args = paginateQuery(query, args, opts)
 
 	st.syncer.mu.RLock()
@@ -299,6 +310,24 @@ func (st *State) TasksInProject(projectUUID string, opts QueryOpts) ([]*things.T
 	}
 	defer rows.Close()
 	return st.scanTaskUUIDs(rows)
+}
+
+// HeadingInProject returns the UUID of the open heading with this title in the
+// project, or "" when there is none. The title match ignores case, because a
+// caller types the title it sees in the app.
+func (st *State) HeadingInProject(projectUUID, title string) (string, error) {
+	st.syncer.mu.RLock()
+	defer st.syncer.mu.RUnlock()
+
+	var uuid string
+	err := st.executor().QueryRow(`SELECT uuid FROM tasks
+		WHERE type = 2 AND project_uuid = ? AND title = ? COLLATE NOCASE
+		AND status = 0 AND in_trash = 0 AND deleted = 0
+		ORDER BY "index" LIMIT 1`, projectUUID, title).Scan(&uuid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return uuid, err
 }
 
 // TasksInArea returns tasks belonging to an area

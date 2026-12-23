@@ -30,6 +30,7 @@ type taskOutput struct {
 	ScheduledFor  string   `json:"scheduled_for,omitempty"`
 	TodayIndexRef string   `json:"today_index_ref,omitempty"`
 	ProjectID     string   `json:"project_id,omitempty"`
+	HeadingID     string   `json:"heading_id,omitempty"`
 	AreaID        string   `json:"area_id,omitempty"`
 	Tags          []string `json:"tags,omitempty"`
 }
@@ -92,6 +93,9 @@ func formatTask(t *things.Task) taskOutput {
 	}
 	if len(t.ParentTaskIDs) > 0 {
 		o.ProjectID = t.ParentTaskIDs[0]
+	}
+	if len(t.ActionGroupIDs) > 0 {
+		o.HeadingID = t.ActionGroupIDs[0]
 	}
 	if len(t.AreaIDs) > 0 {
 		o.AreaID = t.AreaIDs[0]
@@ -482,6 +486,7 @@ func mcpCreateTask(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolRes
 		Deadline:   req.GetString("deadline", ""),
 		Project:    req.GetString("project", ""),
 		ParentTask: req.GetString("parent_task", ""),
+		Heading:    req.GetString("heading", ""),
 		Tags:       req.GetString("tags", ""),
 		Repeat:     req.GetString("repeat", ""),
 	})
@@ -1115,6 +1120,9 @@ func newMCPHandler(disabled string) (http.Handler, error) {
 		),
 		mcp.WithString("parent_task",
 			mcp.Description("Parent task UUID to create this as a subtask — a full nested task with its own dates, tags, and notes. For simple checkboxes within a task, use things_create_checklist_item instead. Takes precedence over project."),
+		),
+		mcp.WithString("heading",
+			mcp.Description("Heading to put the task under: a heading UUID, or the heading title in the given project (case is ignored). An unknown title is an error. Cannot be used with parent_task."),
 		),
 		mcp.WithString("tags",
 			mcp.Description("Comma-separated tag UUIDs"),
